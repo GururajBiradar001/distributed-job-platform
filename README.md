@@ -40,15 +40,23 @@ An enterprise-grade, event-driven distributed task orchestration engine designed
 
 ---
 
-## ⚡ Key Distributed Systems Patterns
+## 🧠 Design Decisions & Trade-offs
 
-* **Transactional Outbox Pattern**: Decouples local database state from Kafka publishing, eliminating the distributed dual-write problem.
-* **Transactional Inbox (Idempotent Consumer)**: Ingests completed job events and de-duplicates them via an atomic `inbox_events` table (`ON CONFLICT DO NOTHING`).
-* **PostgreSQL Advisory Locks (`pg_advisory_xact_lock`)**: Coordinates multiple instances of `job-service` to serialize priority dispatching without requiring heavy consensus engines like ZooKeeper or Raft.
-* **Optimistic Distributed Job Claiming**: Prevents multiple workers from executing the same job concurrently by atomically checking status before transitioning from `QUEUED` to `RUNNING`.
-* **Worker Leases & Heartbeats**: Workers renew leases periodically (`PUT /jobs/{id}/heartbeat`). If a worker dies, hangs, or experiences network partition, the lease expires and the orchestrator automatically re-queues the job.
-* **Exponential Backoff & Dead-Letter Queue (DLQ)**: Failed tasks undergo exponential backoff with randomized jitter. Once `maxAttempts` are exhausted, events are routed to Kafka's `job-dead-letter` topic.
-* **Full Observability**: Exposes Micrometer & Prometheus metrics (`/actuator/prometheus`) tracking `jobs_created`, `jobs_completed`, `jobs_failed`, and `jobs_dead`.
+**Why a Transactional Outbox instead of publishing to Kafka directly?**
+Saving a job to PostgreSQL and sending an event to Kafka are two separate systems, so they can't commit atomically. A crash between the two would either lose the event or leave the database and Kafka disagreeing. The outbox writes the event in the *same* database transaction as the job, and a poller publishes it afterwards.
+*Trade-off:* delivery becomes at-least-once, so duplicates are possible, and events wait up to one polling interval before publishing. The Inbox table on the consuming side makes duplicates harmless.
+
+**Why PostgreSQL advisory locks instead of Redis or ZooKeeper?**
+PostgreSQL is already required for job state, so locking there avoids running another system. `pg_advisory_xact_lock` is released automatically when the transaction ends, even if the service crashes, so a stale lock can't block dispatching forever.
+*Trade-off:* the database becomes the coordination point, so this scales only as far as a single PostgreSQL instance can handle.
+
+**Why leases with heartbeats instead of a fixed timeout?**
+A fixed timeout can't tell a slow job from a dead worker. A lease that the worker keeps renewing lets long jobs run safely, while a dead worker's lease expires and its job is re-queued.
+
+## ⚠️ Known Limitations
+- The outbox is read by polling (`@Scheduled`). Change-data-capture such as Debezium would remove the polling delay.
+- Local setup uses a single Kafka broker, so there is no broker-level fault tolerance in the demo.
+- Workers claim jobs over HTTP to the job service, which makes the job service a throughput bottleneck at high scale.
 
 ---
 
