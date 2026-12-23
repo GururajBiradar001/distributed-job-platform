@@ -10,9 +10,15 @@ public record JobResponse(
         String type,
         String payload,
         JobStatus status,
+        String idempotencyKey,
         Integer priority,
         Integer attempts,
         Integer maxAttempts,
+        boolean dispatched,
+        String workerId,
+        LocalDateTime leaseExpiresAt,
+        LocalDateTime scheduledAt,
+        LocalDateTime nextRetryAt,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {

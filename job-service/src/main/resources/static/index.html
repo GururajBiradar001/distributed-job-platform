@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JobFlow — Distributed Job Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">JobFlow</h1>
+          <p class="brand-subtitle">Distributed Job Orchestration Console</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="health-pill" id="healthPill" title="Backend API health">
+          <span class="dot" id="healthDot"></span>
+          <span id="healthText">Checking...</span>
+        </div>
+
+        <div class="mode-switch" role="group" aria-label="Data mode">
+          <button type="button" class="mode-btn" id="modeDemoBtn">Demo</button>
+          <button type="button" class="mode-btn active" id="modeLiveBtn">Live API</button>
+        </div>
+
+        <button type="button" class="btn btn-ghost" id="toggleSettingsBtn" aria-expanded="false" aria-controls="settingsBar">
+          API Config
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible API Config Bar -->
+    <section class="settings-bar hidden" id="settingsBar" aria-label="API connection settings">
+      <div class="settings-inner">
+        <div class="settings-field">
+          <label for="apiBaseUrl">Backend Base URL</label>
+          <div class="settings-input-row">
+            <input
+              type="url"
+              id="apiBaseUrl"
+              placeholder="http://localhost:8081"
+              autocomplete="off"
+            />
+            <button type="button" class="btn btn-primary btn-sm" id="saveUrlBtn">Connect</button>
+          </div>
+        </div>
+        <div class="settings-presets">
+          <span class="preset-label">Presets:</span>
+          <button type="button" class="chip" data-preset="same-origin">Same Origin</button>
+          <button type="button" class="chip" data-preset="http://localhost:8081">Local (8081)</button>
+          <button type="button" class="chip" data-preset="https://distributed-job-platform-production-1ad4.up.railway.app">Railway</button>
+        </div>
+      </div>
+      <p class="settings-note">
+        Served directly by Spring Boot at <code>/</code> (same origin, zero CORS issues).
+        CORS is also enabled via <code>CORS_ALLOWED_ORIGINS</code> if you ever host a separate React or static frontend.
+      </p>
+    </section>
+
+    <!-- Mode Banner -->
+    <div class="info-banner" id="modeBanner">
+      <span>Connecting to backend API...</span>
+    </div>
+
+    <!-- Main Content -->
+    <main class="container">
+      <!-- KPI Row -->
+      <section class="kpi-grid" aria-label="Platform metrics">
+        <article class="kpi-card">
+          <span class="kpi-label">Total Jobs</span>
+          <strong class="kpi-value" id="metricCreated">0</strong>
+          <span class="kpi-meta" id="metricSource">PostgreSQL count</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Queued / Scheduled</span>
+          <strong class="kpi-value text-amber" id="metricQueued">0</strong>
+          <span class="kpi-meta" id="metricRunningMeta">0 running now</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Completed</span>
+          <strong class="kpi-value text-emerald" id="metricCompleted">0</strong>
+          <span class="kpi-meta">Processed successfully</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Retrying / Dead</span>
+          <strong class="kpi-value text-red" id="metricDead">0 / 0</strong>
+          <span class="kpi-meta">Retries &amp; dead letters</span>
+        </article>
+      </section>
+
+      <!-- Queue Capacity Bar -->
+      <section class="capacity-card" aria-label="Queue admission capacity">
+        <div class="capacity-header">
+          <div>
+            <h2 class="section-title-sm">Queue Admission Capacity</h2>
+            <p class="muted-sm">Backpressure threshold configured via <code>jobs.max-queued</code></p>
+          </div>
+          <span class="mono capacity-count" id="capacityLabel">0 / 100</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="capacityTrack">
+          <div class="progress-fill" id="capacityFill" style="width: 0%"></div>
+        </div>
+      </section>
+
+      <!-- Two-Column Workspace -->
+      <div class="workspace-grid">
+        <!-- Left Column: Submit Job & Lookup -->
+        <aside class="sidebar-col">
+          <section class="card">
+            <div class="card-header">
+              <h2 class="card-title">Submit New Job</h2>
+              <span class="badge-mono">POST /jobs</span>
+            </div>
+
+            <form id="submitJobForm" novalidate>
+              <div class="form-group">
+                <label for="jobType">Job Type</label>
+                <select id="jobType">
+                  <option value="REPORT_GENERATION">REPORT_GENERATION</option>
+                  <option value="EMAIL_DISPATCH">EMAIL_DISPATCH (custom)</option>
+                  <option value="DATA_EXPORT">DATA_EXPORT (custom)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <div class="label-row">
+                  <label for="jobPayload">Payload (JSON)</label>
+                  <button type="button" class="text-btn" id="insertSampleBtn">Insert sample</button>
+                </div>
+                <textarea id="jobPayload" rows="4" spellcheck="false" class="mono">{
+  "reportName": "monthly-sales-q4",
+  "format": "PDF"
+}</textarea>
+                <small class="field-error hidden" id="payloadError"></small>
+              </div>
+
+              <div class="form-row-2">
+                <div class="form-group">
+                  <div class="label-row">
+                    <label for="jobPriority">Priority</label>
+                    <span class="mono badge-priority" id="priorityValue">5</span>
+                  </div>
+                  <input type="range" id="jobPriority" min="1" max="10" value="5" />
+                </div>
+
+                <div class="form-group">
+                  <label for="maxAttempts">Max Attempts</label>
+                  <input type="number" id="maxAttempts" min="1" max="10" value="3" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label>Execution Mode</label>
+                <div class="segmented">
+                  <button type="button" class="seg-btn active" data-exec="immediate">Run Now</button>
+                  <button type="button" class="seg-btn" data-exec="scheduled">Schedule Later</button>
+                </div>
+              </div>
+
+              <div class="form-group hidden" id="scheduleGroup">
+                <label for="scheduledAt">Scheduled Time</label>
+                <input type="datetime-local" id="scheduledAt" />
+              </div>
+
+              <div class="form-group">
+                <div class="label-row">
+                  <label for="idempotencyKey">Idempotency-Key</label>
+                  <button type="button" class="text-btn" id="regenKeyBtn">New UUID</button>
+                </div>
+                <input type="text" id="idempotencyKey" class="mono" placeholder="Auto-generated UUID" required />
+                <small class="muted-xs">Reuse the same key to verify idempotent duplicate handling.</small>
+              </div>
+
+              <div id="submitAlert" class="inline-alert hidden" role="alert"></div>
+
+              <button type="submit" class="btn btn-primary btn-block" id="submitBtn">
+                Submit Job
+              </button>
+            </form>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h2 class="card-title">Lookup Job by ID</h2>
+              <span class="badge-mono">GET /jobs/{id}</span>
+            </div>
+            <form id="lookupForm" class="lookup-row">
+              <input
+                type="text"
+                id="lookupJobId"
+                class="mono"
+                placeholder="Paste job UUID..."
+                autocomplete="off"
+              />
+              <button type="submit" class="btn btn-secondary">Fetch</button>
+            </form>
+            <small class="muted-xs">Opens the Job Inspector directly from PostgreSQL.</small>
+          </section>
+        </aside>
+
+        <!-- Right Column: Jobs Table -->
+        <section class="card jobs-card">
+          <div class="jobs-header">
+            <div>
+              <h2 class="card-title">Jobs Queue</h2>
+              <p class="muted-sm" id="jobsSubtext">Live data from GET /jobs — auto-refreshing every 3s</p>
+            </div>
+            <div class="jobs-toolbar">
+              <label class="toggle-inline">
+                <input type="checkbox" id="autoRefreshToggle" checked />
+                <span>Auto-refresh</span>
+              </label>
+              <button type="button" class="btn btn-ghost btn-sm" id="refreshNowBtn">Refresh</button>
+            </div>
+          </div>
+
+          <div class="filter-row">
+            <div class="filter-chips" id="statusFilters" role="tablist" aria-label="Filter jobs by status">
+              <button type="button" class="chip active" data-status="ALL">All</button>
+              <button type="button" class="chip" data-status="QUEUED">Queued</button>
+              <button type="button" class="chip" data-status="SCHEDULED">Scheduled</button>
+              <button type="button" class="chip" data-status="RUNNING">Running</button>
+              <button type="button" class="chip" data-status="RETRYING">Retrying</button>
+              <button type="button" class="chip" data-status="COMPLETED">Completed</button>
+              <button type="button" class="chip" data-status="DEAD">Dead</button>
+              <button type="button" class="chip" data-status="CANCELLED">Cancelled</button>
+            </div>
+
+            <input
+              type="search"
+              id="searchInput"
+              class="search-input"
+              placeholder="Search ID, type, or key..."
+            />
+          </div>
+
+          <div class="table-wrap">
+            <table class="jobs-table">
+              <thead>
+                <tr>
+                  <th>Job ID</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th>Priority</th>
+                  <th>Attempts</th>
+                  <th>Worker</th>
+                  <th>Updated</th>
+                  <th class="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="jobsTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="empty-state hidden" id="emptyState">
+            <p class="empty-title">No matching jobs</p>
+            <p class="muted-sm">Submit a new job or clear your filters to see jobs from the database.</p>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <span>Distributed Job Platform &middot; Java 21 / Spring Boot / Kafka / PostgreSQL</span>
+      <span>Live API powered by <code>GET /jobs</code> &amp; <code>GET /jobs/stats</code></span>
+    </footer>
+  </div>
+
+  <!-- Job Inspector Slide-Over Drawer -->
+  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="drawer hidden" id="jobDrawer" aria-label="Job details inspector" aria-hidden="true">
+    <div class="drawer-header">
+      <div>
+        <span class="muted-xs">JOB INSPECTOR</span>
+        <h2 class="drawer-title mono" id="drawerJobId">—</h2>
+      </div>
+      <button type="button" class="icon-btn" id="closeDrawerBtn" aria-label="Close inspector">&times;</button>
+    </div>
+
+    <div class="drawer-body" id="drawerBody"></div>
+
+    <div class="drawer-footer">
+      <button type="button" class="btn btn-secondary" id="drawerRefreshBtn">Refresh</button>
+      <button type="button" class="btn btn-danger" id="drawerCancelBtn">Cancel Job</button>
+    </div>
+  </aside>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

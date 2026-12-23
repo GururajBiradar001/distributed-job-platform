@@ -4,6 +4,7 @@ import com.gururaj.jobservice.dto.CreateJobRequest;
 import com.gururaj.jobservice.dto.JobCompletedEvent;
 import com.gururaj.jobservice.dto.JobDeadLetterEvent;
 import com.gururaj.jobservice.dto.JobResponse;
+import com.gururaj.jobservice.dto.JobStatsResponse;
 import com.gururaj.jobservice.entity.Job;
 import com.gururaj.jobservice.entity.JobStatus;
 import com.gururaj.jobservice.entity.OutboxEvent;
@@ -17,6 +18,9 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -24,7 +28,9 @@ import org.springframework.web.server.ResponseStatusException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -77,20 +83,7 @@ public class JobService {
                 jobRepository.findByIdempotencyKey(idempotencyKey);
 
         if (existingJob.isPresent()) {
-
-            Job job = existingJob.get();
-
-            return new JobResponse(
-                    job.getId(),
-                    job.getType(),
-                    job.getPayload(),
-                    job.getStatus(),
-                    job.getPriority(),
-                    job.getAttempts(),
-                    job.getMaxAttempts(),
-                    job.getCreatedAt(),
-                    job.getUpdatedAt()
-            );
+            return toJobResponse(existingJob.get());
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -156,17 +149,7 @@ public class JobService {
 
         jobMetrics.jobCreated();
 
-        return new JobResponse(
-                savedJob.getId(),
-                savedJob.getType(),
-                savedJob.getPayload(),
-                savedJob.getStatus(),
-                savedJob.getPriority(),
-                savedJob.getAttempts(),
-                savedJob.getMaxAttempts(),
-                savedJob.getCreatedAt(),
-                savedJob.getUpdatedAt()
-        );
+        return toJobResponse(savedJob);
     }
 
     // --------------------------------------------------
@@ -479,7 +462,6 @@ public class JobService {
         job.setNextRetryAt(nextRetryAt);
 
         jobRepository.save(job);
-        jobMetrics.jobFailed();
 
         System.out.println(
                 "Job scheduled for retry: "
@@ -544,14 +526,74 @@ public class JobService {
                         )
                 );
 
+        return toJobResponse(job);
+    }
+
+    // --------------------------------------------------
+    // 11. LIST JOBS
+    // --------------------------------------------------
+
+    public Page<JobResponse> listJobs(
+            JobStatus status,
+            String search,
+            int page,
+            int size) {
+
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize);
+        String trimmedSearch = (search == null || search.isBlank()) ? null : search.trim();
+
+        Page<Job> result;
+        if (status != null && trimmedSearch != null) {
+            result = jobRepository.searchByStatus(status, trimmedSearch, pageable);
+        } else if (status != null) {
+            result = jobRepository.findByStatusOrderByCreatedAtDesc(status, pageable);
+        } else if (trimmedSearch != null) {
+            result = jobRepository.searchAll(trimmedSearch, pageable);
+        } else {
+            result = jobRepository.findAllByOrderByCreatedAtDesc(pageable);
+        }
+
+        return result.map(this::toJobResponse);
+    }
+
+    // --------------------------------------------------
+    // 12. JOB STATS
+    // --------------------------------------------------
+
+    public JobStatsResponse getStats() {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (JobStatus s : JobStatus.values()) {
+            counts.put(s.name(), 0L);
+        }
+
+        long total = 0L;
+        for (Object[] row : jobRepository.countJobsGroupedByStatus()) {
+            JobStatus status = (JobStatus) row[0];
+            long count = ((Number) row[1]).longValue();
+            counts.put(status.name(), count);
+            total += count;
+        }
+
+        return new JobStatsResponse(total, maxQueuedJobs, counts);
+    }
+
+    private JobResponse toJobResponse(Job job) {
         return new JobResponse(
                 job.getId(),
                 job.getType(),
                 job.getPayload(),
                 job.getStatus(),
+                job.getIdempotencyKey(),
                 job.getPriority(),
                 job.getAttempts(),
                 job.getMaxAttempts(),
+                job.isDispatched(),
+                job.getWorkerId(),
+                job.getLeaseExpiresAt(),
+                job.getScheduledAt(),
+                job.getNextRetryAt(),
                 job.getCreatedAt(),
                 job.getUpdatedAt()
         );

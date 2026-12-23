@@ -2,7 +2,10 @@ package com.gururaj.jobservice.controller;
 
 import com.gururaj.jobservice.dto.CreateJobRequest;
 import com.gururaj.jobservice.dto.JobResponse;
+import com.gururaj.jobservice.dto.JobStatsResponse;
+import com.gururaj.jobservice.entity.JobStatus;
 import com.gururaj.jobservice.service.JobService;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +20,23 @@ public class JobController {
 
     public JobController(JobService jobService) {
         this.jobService = jobService;
+    }
+
+    @GetMapping
+    public ResponseEntity<Page<JobResponse>> listJobs(
+            @RequestParam(required = false) JobStatus status,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+
+        return ResponseEntity.ok(
+                jobService.listJobs(status, search, page, size)
+        );
+    }
+
+    @GetMapping("/stats")
+    public ResponseEntity<JobStatsResponse> getStats() {
+        return ResponseEntity.ok(jobService.getStats());
     }
 
     @PostMapping("/{jobId}/claim")

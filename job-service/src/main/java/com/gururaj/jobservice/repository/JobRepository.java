@@ -20,6 +20,38 @@ public interface JobRepository extends JpaRepository<Job, UUID> {
 
     long countByStatus(JobStatus status);
 
+    @Query("SELECT j.status, COUNT(j) FROM Job j GROUP BY j.status")
+    List<Object[]> countJobsGroupedByStatus();
+
+    Page<Job> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+    Page<Job> findByStatusOrderByCreatedAtDesc(JobStatus status, Pageable pageable);
+
+    @Query("""
+            SELECT j FROM Job j
+            WHERE LOWER(j.type) LIKE LOWER(CONCAT('%', :search, '%'))
+               OR LOWER(COALESCE(j.idempotencyKey, '')) LIKE LOWER(CONCAT('%', :search, '%'))
+               OR LOWER(CAST(j.id AS string)) LIKE LOWER(CONCAT('%', :search, '%'))
+            ORDER BY j.createdAt DESC
+            """)
+    Page<Job> searchAll(@Param("search") String search, Pageable pageable);
+
+    @Query("""
+            SELECT j FROM Job j
+            WHERE j.status = :status
+              AND (
+                LOWER(j.type) LIKE LOWER(CONCAT('%', :search, '%'))
+                OR LOWER(COALESCE(j.idempotencyKey, '')) LIKE LOWER(CONCAT('%', :search, '%'))
+                OR LOWER(CAST(j.id AS string)) LIKE LOWER(CONCAT('%', :search, '%'))
+              )
+            ORDER BY j.createdAt DESC
+            """)
+    Page<Job> searchByStatus(
+            @Param("status") JobStatus status,
+            @Param("search") String search,
+            Pageable pageable
+    );
+
     @Modifying
     @Query("""
             UPDATE Job j
