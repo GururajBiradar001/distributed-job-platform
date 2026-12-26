@@ -108,9 +108,28 @@
     return id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
   }
 
+  function parseBackendDate(dateStr) {
+    if (!dateStr) return null;
+
+    const normalized = /(?:Z|[+-]\d{2}:\d{2})$/i.test(dateStr)
+        ? dateStr
+        : `${dateStr}Z`;
+
+    const date = new Date(normalized);
+
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
+
   function formatRelative(dateStr) {
     if (!dateStr) return "—";
-    const diffSec = Math.max(0, Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000));
+    const date = parseBackendDate(dateStr);
+    if (!date) return "—";
+
+    const diffSec = Math.max(
+        0,
+        Math.floor((Date.now() - date.getTime()) / 1000)
+    );
     if (diffSec < 5) return "just now";
     if (diffSec < 60) return `${diffSec}s ago`;
     const min = Math.floor(diffSec / 60);

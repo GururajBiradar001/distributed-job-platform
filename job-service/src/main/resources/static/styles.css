@@ -394,7 +394,9 @@ code {
   display: grid;
   grid-template-columns: 380px minmax(0, 1fr);
   gap: 18px;
-  align-items: start;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
 }
 
 .sidebar-col {
@@ -686,6 +688,9 @@ input[type="range"] {
 /* Jobs Card */
 .jobs-card {
   padding: 18px 0 6px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .jobs-header {
@@ -762,7 +767,9 @@ input[type="range"] {
 /* Table */
 .table-wrap {
   width: 100%;
-  overflow-x: auto;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }
 
 .jobs-table {
