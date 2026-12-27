@@ -1,138 +1,116 @@
-# Distributed Job Orchestration Platform
+# Distributed Job Platform
 
-![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.4.2-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
-![Apache Kafka](https://img.shields.io/badge/Apache_Kafka-3.x-231F20?style=for-the-badge&logo=apachekafka&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-Enabled-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+A distributed job processing system built with Java and Spring Boot. It accepts jobs through an API, publishes job events through Apache Kafka, and processes them asynchronously using independent worker services.
 
-An enterprise-grade, event-driven distributed task orchestration engine designed to reliably schedule, dispatch, and execute asynchronous background workloads across independent worker clusters.
+The project demonstrates backend engineering concepts such as event-driven communication, reliable event publishing, idempotency, retries, worker leases, heartbeats, and concurrent job execution.
 
----
+## Dashboard
 
-## 🏛️ System Architecture
+The dashboard gives a visual overview of submitted jobs and their execution lifecycle.
 
-```
-  [Client]
-     │
-     │ HTTP POST /jobs (Idempotency-Key)
-     ▼
-┌────────────────────────────────────────────────────────┐
-│                      Job Service                       │
-│  - REST API & Idempotency Key deduplication            │
-│  - PostgreSQL: Jobs, OutboxEvents, InboxEvents         │
-│  - PriorityJobDispatcher (pg_advisory_xact_lock)       │
-│  - OutboxPublisher (@Scheduled polling)                │
-└────────────┬─────────────────────────────▲─────────────┘
-             │ (job-events)                │ (job-results)
-             ▼                             │
-      [Kafka Broker]                 [Kafka Broker]
-             │                             │
-             ▼                             │
-┌──────────────────────────────────────────┴─────────────┐
-│                     Worker Service                     │
-│  - JobEventConsumer (claims job via HTTP handshake)    │
-│  - LeaseHeartbeat (background lease renewal)           │
-│  - JobExecutorRegistry (Strategy: ReportGeneration...) │
-│  - JobResultPublisher (publishes completion)           │
-└────────────────────────────────────────────────────────┘
-```
+> **Image filenames:** The screenshots in the supplied `docs` folder currently appear as `dashboard.png`, `dashboard.png1`, `dashboard.png2`, `dashboard.png3`, and `dashboard.png4`. Rename them as shown below so GitHub recognizes every file as a PNG image.
 
----
+| Current filename | Rename to |
+|---|---|
+| `dashboard.png` | `dashboard.png` |
+| `dashboard.png1` | `dashboard-2.png` |
+| `dashboard.png2` | `dashboard-3.png` |
+| `dashboard.png3` | `dashboard-4.png` |
+| `dashboard.png4` | `dashboard-5.png` |
 
-## 🧠 Design Decisions & Trade-offs
+### Dashboard overview
 
-**Why a Transactional Outbox instead of publishing to Kafka directly?**
-Saving a job to PostgreSQL and sending an event to Kafka are two separate systems, so they can't commit atomically. A crash between the two would either lose the event or leave the database and Kafka disagreeing. The outbox writes the event in the *same* database transaction as the job, and a poller publishes it afterwards.
-*Trade-off:* delivery becomes at-least-once, so duplicates are possible, and events wait up to one polling interval before publishing. The Inbox table on the consuming side makes duplicates harmless.
+![Dashboard overview](docs/dashboard.png)
 
-**Why PostgreSQL advisory locks instead of Redis or ZooKeeper?**
-PostgreSQL is already required for job state, so locking there avoids running another system. `pg_advisory_xact_lock` is released automatically when the transaction ends, even if the service crashes, so a stale lock can't block dispatching forever.
-*Trade-off:* the database becomes the coordination point, so this scales only as far as a single PostgreSQL instance can handle.
+### Job processing views
 
-**Why leases with heartbeats instead of a fixed timeout?**
-A fixed timeout can't tell a slow job from a dead worker. A lease that the worker keeps renewing lets long jobs run safely, while a dead worker's lease expires and its job is re-queued.
+![Job processing view 2](docs/dashboard-2.png)
 
-## ⚠️ Known Limitations
-- The outbox is read by polling (`@Scheduled`). Change-data-capture such as Debezium would remove the polling delay.
-- Local setup uses a single Kafka broker, so there is no broker-level fault tolerance in the demo.
-- Workers claim jobs over HTTP to the job service, which makes the job service a throughput bottleneck at high scale.
+![Job processing view 3](docs/dashboard-3.png)
 
----
+![Job processing view 4](docs/dashboard-4.png)
 
-## 🚀 Quickstart: Run Locally in 1 Command
+![Job processing view 5](docs/dashboard-5.png)
 
-Prerequisites: **Docker** & **Docker Compose**.
+## Architecture
 
-```bash
-git clone https://github.com/GururajBiradar001/distributed-job-platform.git
-cd distributed-job-platform
+The platform separates job submission and job execution into independent services:
 
-# Build and start PostgreSQL, Kafka, Job Service, and Worker Service
-docker compose up --build
-```
+- **Job Service** — exposes the job API, stores job state, and coordinates job lifecycle updates.
+- **Worker Service** — consumes available work and executes jobs asynchronously.
+- **Apache Kafka** — carries job and result events between services.
+- **PostgreSQL** — persists service data.
+- **Docker** — runs the supporting infrastructure and services in containers.
 
-Verify services:
-* **Job Service Health**: `http://localhost:8081/actuator/health`
-* **Worker Service Health**: `http://localhost:8082/actuator/health`
+The system uses event-driven communication so that job submission and job execution are decoupled.
 
----
+## Key Features
 
-## 📡 API Reference
+- Asynchronous job submission and execution.
+- Event-driven communication using Apache Kafka.
+- Idempotency support to help prevent duplicate job creation.
+- Transactional outbox pattern for reliable event publishing.
+- Retry handling and dead-letter event handling.
+- Worker identification, leases, and heartbeats.
+- Priority-aware job dispatching.
+- Separate services with independently managed responsibilities.
+- Containerized local development environment.
 
-### 1. Submit a Job
-```bash
-curl -X POST http://localhost:8081/jobs \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: demo-job-001" \
-  -d '{
-    "type": "REPORT_GENERATION",
-    "payload": "q1_earnings_report",
-    "priority": 10,
-    "maxAttempts": 3
-  }'
-```
+## Technology Stack
 
-**Response (201 Created):**
-```json
-{
-  "id": "d1a31ca6-7958-4f30-9544-2ac85f9606dc",
-  "type": "REPORT_GENERATION",
-  "payload": "q1_earnings_report",
-  "status": "QUEUED",
-  "priority": 10,
-  "attempts": 0,
-  "maxAttempts": 3,
-  "createdAt": "2026-11-14T05:36:11.049Z",
-  "updatedAt": "2026-11-14T05:36:11.049Z"
-}
-```
+| Area | Technologies |
+|---|---|
+| Language | Java |
+| Backend | Spring Boot |
+| Messaging | Apache Kafka |
+| Database | PostgreSQL |
+| Persistence | Spring Data JPA / Hibernate |
+| Containerization | Docker, Docker Compose |
+| Build | Maven |
 
-### 2. Query Job Status
-```bash
-curl http://localhost:8081/jobs/d1a31ca6-7958-4f30-9544-2ac85f9606dc
-```
+## Job Lifecycle
 
-**Response:**
-```json
-{
-  "id": "d1a31ca6-7958-4f30-9544-2ac85f9606dc",
-  "type": "REPORT_GENERATION",
-  "payload": "q1_earnings_report",
-  "status": "COMPLETED",
-  "priority": 10,
-  "attempts": 0,
-  "maxAttempts": 3
-}
-```
+At a high level, the lifecycle is:
 
----
+1. A client submits a job to the Job Service.
+2. The Job Service validates and persists the job.
+3. A job event is published through Kafka.
+4. A Worker Service receives and executes the job.
+5. The worker publishes the execution result.
+6. The Job Service consumes the result and updates the job status.
 
-## 🛠️ Tech Stack
+## Running Locally
 
-* **Language**: Java 21 (LTS)
-* **Framework**: Spring Boot 3.4.2 (Spring Web, Spring Data JPA, Spring Kafka)
-* **Message Broker**: Apache Kafka (KRaft mode)
-* **Database**: PostgreSQL 16
-* **Observability**: Micrometer, Prometheus, Spring Boot Actuator
-* **Containers**: Docker & Docker Compose
+The exact commands and required environment variables depend on the configuration in this repository.
+
+1. Clone the repository.
+2. Ensure Docker Desktop is running.
+3. Start the services defined in the Compose file:
+
+   ```bash
+   docker compose up --build
+   ```
+
+4. Check the service logs and configured ports.
+5. Open the dashboard/API using the address configured by the project.
+
+## Engineering Concepts Demonstrated
+
+- **Event-driven architecture:** services communicate through Kafka events rather than relying entirely on synchronous calls.
+- **Transactional outbox:** database changes and the events to be published are coordinated to reduce the risk of losing events.
+- **Idempotency:** repeated client requests can be recognized to avoid creating duplicate jobs.
+- **Retries and dead-letter handling:** failed processing can be retried, with events routed for separate handling when appropriate.
+- **Leases and heartbeats:** worker ownership can be tracked and refreshed while work is in progress.
+- **Concurrency:** workers process jobs asynchronously while job state is coordinated across services.
+
+## Future Improvements
+
+- Add automated unit and integration test coverage.
+- Add metrics, tracing, and centralized log aggregation.
+- Add deployment configuration for a cloud environment.
+- Add load testing and document measured throughput and latency.
+
+## Author
+
+**Gururaj Biradar**
+
