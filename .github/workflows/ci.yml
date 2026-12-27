@@ -34,3 +34,19 @@ jobs:
           DB_URL: jdbc:postgresql://localhost:5432/distributed_jobs
           DB_PASSWORD: testpass
           KAFKA_BOOTSTRAP_SERVERS: localhost:9092
+
+            publish:
+    needs: test                          # only if tests pass
+    if: github.ref == 'refs/heads/main'  # only for main
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write                    # allow uploading images
+    strategy:
+      matrix:
+        service: [job-service, worker-service]
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - run: docker build -t ghcr.io/gururajbiradar001/${{ matrix.service }}:latest ./${{ matrix.service }}
+      - run: docker push ghcr.io/gururajbiradar001/${{ matrix.service }}:latest
