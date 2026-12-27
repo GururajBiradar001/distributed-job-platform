@@ -1,0 +1,8 @@
+:80 {
+    @internal {
+        path /actuator* /jobs/*/claim /jobs/*/failed /jobs/*/heartbeat
+        not path /actuator/health
+    }
+    respond @internal 403
+    reverse_proxy job-service:8081
+}

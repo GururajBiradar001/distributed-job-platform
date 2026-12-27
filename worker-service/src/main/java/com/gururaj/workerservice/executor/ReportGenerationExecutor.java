@@ -4,6 +4,8 @@ import com.gururaj.workerservice.dto.JobCreatedEvent;
 import com.gururaj.workerservice.publisher.JobResultPublisher;
 import org.springframework.stereotype.Component;
 
+import org.springframework.beans.factory.annotation.Value;
+
 @Component
 public class ReportGenerationExecutor implements JobExecutor {
 
@@ -13,6 +15,9 @@ public class ReportGenerationExecutor implements JobExecutor {
             JobResultPublisher jobResultPublisher) {
         this.jobResultPublisher = jobResultPublisher;
     }
+
+    @Value("${app.testing.simulate-failures:false}")
+    private boolean simulateFailures;
 
     @Override
     public String getJobType() {
@@ -25,6 +30,10 @@ public class ReportGenerationExecutor implements JobExecutor {
         System.out.println(
                 "Executing job: " + event.jobId()
         );
+
+        if (simulateFailures && event.payload() != null && event.payload().contains("\"simulateFailure\":true")) {
+            throw new IllegalStateException("Simulated failure for retry testing");
+        }
 
         try {
             Thread.sleep(60000);

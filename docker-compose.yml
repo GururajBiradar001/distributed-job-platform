@@ -65,6 +65,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KAFKA_CONSUMER_GROUP: job-workers
       JOB_SERVICE_URL: http://job-service:8081
+      APP_TESTING_SIMULATE_FAILURES: "true"
     depends_on:
       - kafka
       - job-service
