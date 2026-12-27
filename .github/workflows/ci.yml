@@ -33,3 +33,4 @@ jobs:
         env:
           DB_URL: jdbc:postgresql://localhost:5432/distributed_jobs
           DB_PASSWORD: testpass
+          KAFKA_BOOTSTRAP_SERVERS: localhost:9092
